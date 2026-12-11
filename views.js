@@ -28,7 +28,7 @@ const panel=(title,link,body,cls='')=>'<section class="panel '+cls+'"><div class
 const empty=msg=>'<p class="empty">'+msg+'</p>';
 function weekStrip(s,date){
   const monday=offset(date,-((weekday(date)+6)%7));
-  return '<div class="weekstrip">'+Array.from({length:7},(_,i)=>{const d=offset(monday,i),t=totals(s,d);return '<button data-act="pickdate" data-date="'+d+'" class="'+(date===d?'selected':'')+'" aria-label="'+longDate(d)+'"><small>'+fmt(d,{weekday:'short'}).slice(0,3)+'</small><b>'+parseDay(d).getDate()+'</b><i class="'+(t.done?'filled':t.planned?'planned':'')+'"></i></button>';}).join('')+'</div>';
+  return '<div class="weekstrip">'+Array.from({length:7},(_,i)=>{const d=offset(monday,i),t=totals(s,d),shortDay=fmt(d,{weekday:'short'}).slice(0,3),number=parseDay(d).getDate();return '<button data-act="pickdate" data-date="'+d+'" class="'+(date===d?'selected':'')+'" '+(date===d?'aria-current="date"':'')+'><small>'+shortDay+'</small><b>'+number+'</b><span class="sr">, '+longDate(d)+'</span><i class="'+(t.done?'filled':t.planned?'planned':'')+'"></i></button>';}).join('')+'</div>';
 }
 function metrics(s,date){
   const wake=nextWake(s),work=working(s,date),t=totals(s,date),free=availability(s,date).reduce((a,[x,y])=>a+y-x,0);
