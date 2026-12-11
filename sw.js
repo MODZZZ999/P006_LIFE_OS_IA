@@ -1,5 +1,5 @@
 const prefix='life-os:'+self.registration.scope+':';
-const cacheName=prefix+'1.1.2';
+const cacheName=prefix+'1.1.3';
 const assets=['./','./index.html','./style.css','./main.js','./model.js','./defaults.js','./storage.js','./views.js','./forms.js','./assistant.js','./icons.js','./orb.js','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(assets.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})))));
