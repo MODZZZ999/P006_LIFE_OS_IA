@@ -1,0 +1,1 @@
+export const defaults={occupation:'Travail',devices:'',wake:'07:00',restWake:'08:00',bed:'22:30',start:'09:00',end:'17:00'}; export function initialEntries(){return {items:[],memory:[]};}
