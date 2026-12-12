@@ -1,5 +1,31 @@
-import {availability,clock,day,minutes,offset,period,rows,totals,working} from './model.js';
+import {availability,clock,day,minutes,offset,period,rows,totals,version,working,dayMode,modeCandidates} from './model.js';
 const clean=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const shortDate=d=>d.slice(8,10)+'/'+d.slice(5,7);
+export function weeklyReport(s,date=day()){
+  const days=period(s,date,'week'),start=days[0]?.date||date,done=days.reduce((n,x)=>n+x.done,0),planned=days.reduce((n,x)=>n+x.planned,0),activeDays=days.filter(x=>x.done).length;
+  const habits=s.items.filter(i=>i.type==='habit').flatMap(item=>{
+    const current=version(item,date)||item.versions.at(-1);if(!current||current.archived)return [];
+    let completed=0,occurrences=0;
+    for(const d of days){const r=rows(s,d.date).find(x=>x.id===item.id);if(r){occurrences++;if(r.done)completed++;}}
+    return occurrences?[{title:current.title,completed,occurrences}]:[];
+  });
+  const projectIds=new Set(s.items.filter(i=>i.type!=='habit'&&s.categories.find(c=>c.id===version(i,date)?.category)?.name==='Projets informatiques').map(i=>i.id));
+  const projectRows=days.flatMap(d=>rows(s,d.date,true).filter(r=>projectIds.has(r.id)&&!r.deferredOut));
+  const skipped=days.flatMap(d=>(s.settings.daySkips?.[d.date]||[]).map(id=>({date:d.date,title:s.items.find(i=>i.id===id)?version(s.items.find(i=>i.id===id),d.date)?.title||'Tâche facultative':'Tâche facultative'})));
+  const postponed=Object.entries(s.settings.deferrals||{}).flatMap(([key,to])=>{const [from,id]=key.split('|');if(from<start||from>date)return [];const item=s.items.find(i=>i.id===id);return [{from,to,title:item?version(item,from)?.title||'Tâche':'Tâche'}];});
+  const ignored=Object.entries(s.settings.ignoredOccurrences||{}).flatMap(([key,value])=>{if(value!==true)return [];const [from,id]=key.split('|');if(from<start||from>date)return [];const item=s.items.find(i=>i.id===id);return [{from,title:item?version(item,from)?.title||'Activité':'Activité'}];});
+  const checkins=days.map(d=>({date:d.date,...(s.settings.checkins?.[d.date]||{})})).filter(c=>c.energy);
+  const habitText=habits.length?habits.map(h=>h.title+': '+h.completed+'/'+h.occurrences).join(' · '):'aucune habitude planifiée cette semaine';
+  const projectText=projectRows.length?projectRows.filter(r=>r.done).length+'/'+projectRows.length+' action(s) projet validée(s)':'aucune action de projet planifiée cette semaine';
+  const skippedText=skipped.length?skipped.length+' occurrence(s) mise(s) de côté ('+[...new Set(skipped.map(x=>x.title))].join(', ')+')':'aucune tâche facultative mise de côté';
+  const postponedText=postponed.length?postponed.length+' occurrence(s) reportée(s) ('+[...new Set(postponed.map(x=>x.title))].join(', ')+')':'aucune tâche reportée';
+  const ignoredText=ignored.length?ignored.length+' occurrence(s) passée(s) sans pénalité ('+[...new Set(ignored.map(x=>x.title))].join(', ')+')':'aucune occurrence passée';
+  const energy=checkins.length?Math.round(checkins.reduce((n,c)=>n+c.energy,0)/checkins.length*10)/10:null;
+  const moodCount=checkins.filter(c=>c.mood).length,notes=checkins.filter(c=>c.note).map(c=>shortDate(c.date)+' : '+c.note.replace(/\s+/g,' ').slice(0,180));
+  const reflection=checkins.length?'Énergie : moyenne '+String(energy).replace('.',',')+'/5 sur '+checkins.length+' jour(s) noté(s). Humeur : '+moodCount+' jour(s) noté(s). Observations facultatives : '+(notes.length?notes.join(' · '):'aucune saisie')+'.':'Ressenti et difficultés : aucun point facultatif renseigné cette semaine.';
+  const suggestion=energy!==null&&energy<=2.5?'Tes notes d’énergie indiquent une moyenne basse. Garde des objectifs faciles la semaine prochaine si cela t’aide ; rien ne sera augmenté automatiquement.':planned&&done/planned>=0.7?'Garde le rythme actuel la semaine prochaine ; aucune hausse de difficulté n’est nécessaire.':'Garde les objectifs faciles et choisis une seule petite amélioration si tu en as envie.';
+  return 'Bilan du '+shortDate(start)+' au '+shortDate(date)+'\nRégularité : '+done+'/'+planned+' action(s), réparties sur '+activeDays+' jour(s).\nHabitudes : '+habitText+'.\nProjets : '+projectText+'.\nTâches facultatives mises de côté : '+skippedText+'.\nTâches reportées : '+postponedText+'.\nOccurrences passées : '+ignoredText+'.\n'+reflection+'\nSuggestion : '+suggestion;
+}
 export function dailyAdvice(s,now=new Date()){
   const date=day(now), p=s.profile, minute=now.getHours()*60+now.getMinutes();
   if(s.settings.quietDate===date || minute<minutes(working(s,date)?p.wake:p.restWake) || minute>=minutes(p.bed))return null;
@@ -19,6 +45,10 @@ export function dailyAdvice(s,now=new Date()){
   }
   if(working(s,date) && minute>=minutes(p.start) && minute<minutes(p.end)){
     return {kind:'work',text:'Ta plage de travail se termine à '+p.end+'. Tu peux reprendre les activités personnelles ensuite.',label:'Voir ma journée'};
+  }
+  const checkin=s.settings.checkins?.[date];
+  if(checkin?.energy<=2&&dayMode(s,date)==='normal'&&modeCandidates(s,date).length){
+    return {kind:'difficult',text:'Tu as noté une énergie basse aujourd’hui. Si tu le souhaites, on peut mettre de côté les tâches facultatives pour cette date. Rien ne changera avant ta confirmation.',label:'Alléger ma journée'};
   }
   for(const habit of pending.filter(r=>r.type==='habit' && !r.time)){
     let planned=0,done=0;
@@ -46,12 +76,10 @@ export function recommendation(s,date=day()){
 export const localProvider={async reply(question,s,now=new Date()){
   const q=clean(question), date=day(now), pending=rows(s,date).filter(r=>!r.done);
   if(/ajout|creer|nouvelle/.test(q) && /habitude/.test(q))return {text:'Choisis une action facile à répéter. Tu peux préciser sa fréquence et la quantité qui te convient.',action:'habit'};
-  if(/fatigu|alleger|difficile/.test(q))return {text:recommendation(s,date)+' Si tu le souhaites, choisis une habitude et une dose allégée avec une date de fin.',action:'light'};
+  if(/fatigu|alleger|difficile/.test(q))return {text:'Tu peux passer cette journée en mode difficile pour mettre de côté les tâches facultatives. Rien ne sera supprimé et tu pourras les réintégrer. Le changement attend ta confirmation.',action:'difficult'};
   if(/oublie|report|reorganis/.test(q))return {text:'Tu peux repositionner une tâche unique du planning. Choisis la tâche puis sa nouvelle date. Tes validations passées sont conservées.',action:'move'};
   if(/semaine|bilan|amelior/.test(q)){
-    const days=period(s,date,'week'), count=days.reduce((a,b)=>a+b.done,0), plan=days.reduce((a,b)=>a+b.planned,0);
-    const active=days.filter(d=>d.done).length;
-    return {text:'Depuis lundi, tu as validé '+count+' action(s) sur '+plan+' prévues, sur '+active+' jour(s). '+(count?'Reprends une action déjà réussie avant d’en ajouter une.':'Choisis une habitude courte à répéter cette semaine.')};
+    return {text:weeklyReport(s,date)};
   }
   if(/soiree|projet|temps|creneau/.test(q)){
     const evening=q.includes('soiree'), from=evening?17*60:0;
